@@ -11,6 +11,20 @@ window.startZoneEditor=function(api,bridge,data){
  let history=[],future=[], updates=0;
  const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
  svg.classList.add('zones-overlay');svg.setAttribute('aria-hidden','true');stage.appendChild(svg);
+ const validContour=loops=>Array.isArray(loops)&&loops.length>0&&loops.every(loop=>Array.isArray(loop)&&loop.length>=4&&loop.every(pt=>Array.isArray(pt)&&pt.length===2&&pt.every(Number.isFinite))&&loop[0].every((v,i)=>v===loop.at(-1)[i]));
+ let contour=validContour(data.контур)?data.контур:null, requested=false;
+ const outlineLabel=document.createElement('label'), outlineSwitch=document.createElement('input');
+ outlineLabel.id='z-outline';outlineLabel.hidden=true;outlineSwitch.type='checkbox';outlineSwitch.checked=true;
+ outlineLabel.append(outlineSwitch,' Контур готовой детали');$('z-group').append(outlineLabel);
+ outlineSwitch.onchange=()=>{dirty=true;frame();};
+ function loadContour(){
+  if(contour||requested||!Object.values(chosen).every(Boolean))return;
+  requested=true;
+  fetch('контуры-деталей.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(rows=>{
+   const match=Array.isArray(rows)&&rows.find(r=>r?.источник&&Object.keys(chosen).every(k=>r.источник[k]===chosen[k])&&r.сетка&&Object.keys(bounds).every(k=>r.сетка[k]===bounds[k]));
+   if(match&&validContour(match.контур)){contour=match.контур;outlineLabel.hidden=!editing;dirty=true;frame();}
+  }).catch(()=>{}); // Сбой необязательного слоя не мешает разметке или расчёту.
+ }
  function message(s,bad){$('z-status').textContent=s;$('z-status').classList.toggle('bad',!!bad);}
  function getRect(){return model.snapshot().rects.find(r=>r.id===selected);}
  function snapshot(){return {model:model.snapshot(),mapId,revision};}
@@ -29,6 +43,7 @@ window.startZoneEditor=function(api,bridge,data){
  function setMode(on){
   if(editing===!!on)return;
   cancelGesture();editing=!!on;
+  outlineLabel.hidden=!(editing&&contour);dirty=true;if(editing)loadContour();
   if(editing){savedView=bridge.enable();}
   else bridge.disable(savedView);
   $('z-edit').setAttribute('aria-pressed',String(editing));$('z-edit').textContent=editing?'Закончить разметку':'Разметить зоны';
@@ -65,6 +80,10 @@ window.startZoneEditor=function(api,bridge,data){
   if(!dirty&&width===w&&height===h&&matrix.equals(cam.matrixWorld)&&proj.equals(cam.projectionMatrix))return;
   width=w;height=h;matrix.copy(cam.matrixWorld);proj.copy(cam.projectionMatrix);dirty=false;updates++;
   svg.setAttribute('viewBox','0 0 '+w+' '+h);svg.replaceChildren();svg.style.display=editing?'block':'none';if(!editing)return;
+  if(contour&&outlineSwitch.checked){
+   const d=contour.map(loop=>loop.map(([x,y],i)=>{const p=project(x,y);return `${i?'L':'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`;}).join('')+'Z').join('');
+   element('path',{d,class:'zone-outline',fill:'none',stroke:'#41315e','stroke-width':2,'vector-effect':'non-scaling-stroke'});
+  }
   let rs=model.snapshot().rects;
   if(drag&&drag.preview)rs=rs.filter(r=>r.id!==drag.preview.id).concat([drag.preview]);
   rs.forEach(r=>{const a=project(r.x0,r.y1),b=project(r.x1,r.y0),x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),ww=Math.abs(b.x-a.x),hh=Math.abs(b.y-a.y),active=r.id===selected;
