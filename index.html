@@ -48,6 +48,9 @@
   .sets select { max-width: 22em; padding: 3px 8px; font-size: 13px; }
   .sets a { font-size: 13px; color: var(--accent); }
   #progs button { padding: 3px 10px; font-size: 13px; }
+  #progs.compact-progs label { display: flex; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
+  #progs.compact-progs select { padding: 3px 8px; font-size: 13px; max-width: min(32em, 100%); min-width: 0; }
+  #progs.compact-progs .fragment-count { color: var(--muted); font-size: 12px; }
   .bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
   .bar button { padding: 3px 10px; }
   .bar input[type=range] { accent-color: var(--accent); }
@@ -834,8 +837,47 @@
     return з ? " · " + з : "";
   }
   var всегоЦепочки = 0;
+  var группыПоказа = null, выборУчастка = null, выборФрагмента = null;
+  function времяФрагмента(t) { return t > 0 && t < 1 ? '<1 с' : fmt(t); }
+  function заполнитьФрагменты(g) {
+    выборФрагмента.replaceChildren();
+    g.indices.forEach(function (i, j) {
+      var o = document.createElement('option'); o.value = String(i);
+      o.textContent = (j + 1) + ' из ' + g.indices.length + ' · ' + progs[i]['кратко'] + ' · ' + времяФрагмента(progs[i].total);
+      выборФрагмента.appendChild(o);
+    });
+  }
   function buildProgButtons() {
     var row = $("progs");
+    // Только навигация: исходные программы, их порядок и независимые траектории не сшиваются.
+    if (Д['компактный_выбор_фрагментов']) {
+      группыПоказа = [];
+      progs.forEach(function (p, i) {
+        var title = p['этап_показа'] || p['кратко'];
+        var g = группыПоказа[группыПоказа.length - 1];
+        if (!g || g.title !== title) { g = {title: title, indices: [], total: 0}; группыПоказа.push(g); }
+        g.indices.push(i); g.total += p.total;
+      });
+      row.classList.add('compact-progs');
+      function поле(text, id) {
+        var label = document.createElement('label'), select = document.createElement('select');
+        label.appendChild(document.createTextNode(text)); select.id = id;
+        label.appendChild(select); row.appendChild(label); return select;
+      }
+      выборУчастка = поле('Участок', 'preview-group');
+      выборФрагмента = поле('Фрагмент', 'preview-fragment');
+      группыПоказа.forEach(function (g, j) {
+        var o = document.createElement('option'); o.value = String(j);
+        o.textContent = g.title + ' · ' + времяФрагмента(g.total); выборУчастка.appendChild(o);
+      });
+      выборУчастка.addEventListener('change', function () {
+        var g = группыПоказа[Number(выборУчастка.value)]; заполнитьФрагменты(g); selectProg(g.indices[0], true);
+      });
+      выборФрагмента.addEventListener('change', function () { selectProg(Number(выборФрагмента.value), true); });
+      var count = document.createElement('span'); count.className = 'fragment-count';
+      count.textContent = группыПоказа.length + ' участков · ' + progs.length + ' фрагментов · переходы не разработаны'; row.appendChild(count);
+      return;
+    }
     progs.forEach(function (p, i) {
       var b = document.createElement("button"); b.type = "button";
       b.textContent = p["кратко"] + подписьЗоны(p) + " · " + чис(p.total / 60) + " мин";
@@ -844,6 +886,13 @@
     });
   }
   function pressButtons() {
+    if (группыПоказа) {
+      var j = группыПоказа.findIndex(function (g) { return g.indices.indexOf(progIdx) !== -1; });
+      if (выборУчастка.value !== String(j) || !выборФрагмента.options.length) {
+        выборУчастка.value = String(j); заполнитьФрагменты(группыПоказа[j]);
+      }
+      выборФрагмента.value = String(progIdx); return;
+    }
     Array.prototype.forEach.call($("progs").querySelectorAll("button"), function (b, i) { b.setAttribute("aria-pressed", i === progIdx ? "true" : "false"); });
   }
   function busy(on) { $("busy").style.display = on ? "flex" : "none"; }
